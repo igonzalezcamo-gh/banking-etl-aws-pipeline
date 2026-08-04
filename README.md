@@ -48,7 +48,7 @@ Implemented in the Glue Job (`glue_jobs/transform_transactions.py`):
 
 - **Invalid amounts**: rows with `amount <= 0` are filtered out.
 - **Duplicates**: exact duplicate rows are dropped.
-- **Balance consistency flag** (`saldo_origen_consistente`): flags whether `oldbalanceOrg - amount == newbalanceOrig`. Flagged rather than dropped, to preserve rows for investigation rather than silently discarding anomalies — a deliberate choice, since in a banking context, unusual rows are often the most valuable ones to keep visible. - see fix details below
+- **Balance consistency flag** (`saldo_origen_consistente`): flags whether the origin account balance matches the expected value after the transaction. Flagged rather than dropped, to preserve rows for investigation rather than silently discarding anomalies — a deliberate choice, since in a banking context, unusual rows are often the most valuable ones to keep visible. *(See the "Data Quality Fix" section below for details on how this rule evolved.)*
 - **Risk flag** (`risk_flag`): a simple heuristic marking transactions as high-risk when they are `TRANSFER` or `CASH_OUT`, exceed $200,000, **and** fully empty the origin account balance — a pattern consistent with account-draining fraud.
 
 
