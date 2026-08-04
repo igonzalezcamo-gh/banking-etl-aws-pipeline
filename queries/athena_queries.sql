@@ -53,12 +53,11 @@ LIMIT 10;
 
 -- ============================================
 -- Query 5: Distribución de inconsistencias de saldo por tipo
--- HALLAZGOS: 
+-- HALLAZGOS: CORREGIDO
 -- CASH_IN da 100% "false" porque la fórmula de consistencia
 -- (oldbalance - amount = newbalance) solo aplica a tipos donde el dinero SALE de la cuenta origen. 
 --- Para CASH_IN debería ser oldbalance + amount.
 -- Además, la comparación exacta (==) entre floats puede generar falsos "inconsistentes" por errores de precisión decimal.
--- Pendiente: corregir en el Glue Job con lógica del script.
 -- ============================================
 SELECT 
     type,

@@ -48,8 +48,9 @@ Implemented in the Glue Job (`glue_jobs/transform_transactions.py`):
 
 - **Invalid amounts**: rows with `amount <= 0` are filtered out.
 - **Duplicates**: exact duplicate rows are dropped.
-- **Balance consistency flag** (`saldo_origen_consistente`): flags whether `oldbalanceOrg - amount == newbalanceOrig`. Flagged rather than dropped, to preserve rows for investigation rather than silently discarding anomalies — a deliberate choice, since in a banking context, unusual rows are often the most valuable ones to keep visible.
+- **Balance consistency flag** (`saldo_origen_consistente`): flags whether `oldbalanceOrg - amount == newbalanceOrig`. Flagged rather than dropped, to preserve rows for investigation rather than silently discarding anomalies — a deliberate choice, since in a banking context, unusual rows are often the most valuable ones to keep visible. - see fix details below
 - **Risk flag** (`risk_flag`): a simple heuristic marking transactions as high-risk when they are `TRANSFER` or `CASH_OUT`, exceed $200,000, **and** fully empty the origin account balance — a pattern consistent with account-draining fraud.
+
 
 ## Query Results
 
@@ -72,11 +73,21 @@ Full queries in [`queries/athena_queries.sql`](queries/athena_queries.sql).
 
 **Precision: 100% — Recall: ~64.7%**. The heuristic never raised a false alarm in this sample, but missed roughly a third of real fraud cases — a trade-off that would, in a production setting, be tuned based on the business cost of investigating a false positive vs. missing a real fraud case.
 
-## Known Issue (documented, not fixed in v1)
+## Data Quality Fix — Balance Consistency Logic (v1.1)
 
-The `saldo_origen_consistente` rule assumes money always leaves the origin account (`oldbalance - amount = newbalance`). This is incorrect for `CASH_IN` transactions, where money *enters* the account — as a result, 100% of `CASH_IN` rows are (incorrectly) flagged as inconsistent. Additionally, exact floating-point equality (`==`) produces false negatives elsewhere due to decimal precision errors.
+The initial version of the `saldo_origen_consistente` rule had three separate issues, found and fixed iteratively:
 
-**Planned fix**: conditional logic per transaction type, and a tolerance-based comparison (e.g. `ABS(difference) < 0.01`) instead of exact equality. Left as-is in this version intentionally, to be corrected in a tracked follow-up commit — demonstrating the iterative nature of real data pipeline development.
+1. **Wrong formula for `CASH_IN`**: the rule assumed money always leaves the origin account (`oldbalance - amount = newbalance`). This is incorrect for `CASH_IN`, where money *enters* the account. Fixed with type-conditional logic (addition for `CASH_IN`, subtraction otherwise).
+2. **Exact equality on floating-point values**: comparing with `==` failed on legitimate values due to decimal precision errors inherent to floating-point arithmetic.
+3. **Unrounded comparison result**: even after rounding monetary fields to 2 decimals, the *result* of the subtraction could still carry binary precision noise (e.g. `0.0100000002` instead of `0.01`). Fixed by rounding the difference itself before comparing against the tolerance threshold.
+
+**Result after the fix** — `CASH_IN` inconsistencies dropped from 3,075 (all noise) to 2 (genuine anomalies):
+
+![Query 5 after fix](docs/images/query5-fix-result.png)
+
+The remaining `false` cases across all transaction types are now genuine anomalies, not rounding artifacts — confirmed by inspecting the smallest remaining differences, which start at $0.32, with no cases left in the $0.01–$0.02 noise range that the fix targeted.
+
+This progression — flawed formula → precision bug → rounding-of-result bug — is documented here intentionally, reflecting how data quality rules are refined iteratively in real pipeline development.
 
 ## Repository Structure
 
@@ -109,9 +120,7 @@ All resources were built and tested under a **$15/month AWS Budget alarm** with 
 
 ## Next Steps
 
-The main known issue in this version is the balance consistency logic bug documented above (`saldo_origen_consistente` incorrectly flagging 100% of `CASH_IN` rows). A follow-up commit will:
-- Apply conditional logic per transaction type (addition vs. subtraction depending on money flow direction)
-- Replace exact floating-point equality with a tolerance-based comparison
+This project is complete as a standalone piece demonstrating core AWS Glue/S3/Athena fundamentals. A separate, more advanced project will build on these same concepts with Step Functions orchestration and Terraform-managed infrastructure.
 
 ## Author
 
